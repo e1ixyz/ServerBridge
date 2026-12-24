@@ -119,6 +119,16 @@ The bridge currently intercepts these EssentialsX command families and their ali
 - `msgtoggle`
 - `emsgtoggle`
 
+### Network settings
+
+`/networksetting <messages|teleports|joins> [on|off]` changes one of the player's own settings. Leave out the state to flip it. Everything is on by default, and each setting follows the player to every server.
+
+- `messages`: receive private messages. `/msgtoggle` changes the same setting.
+- `teleports`: receive `/tpa`, `/tpahere` and `/tpaall` requests. Turning it off also drops any that are waiting.
+- `joins`: see other players join and leave the network.
+
+With PlaceholderAPI installed on the backend, `%serverbridge_messages%`, `%serverbridge_teleports%` and `%serverbridge_joins%` return `on` or `off`, so a menu plugin can show the current state.
+
 ### Ignore
 
 - `ignore`
@@ -307,7 +317,7 @@ The proxy also writes:
 
 Those files store:
 
-- persistent network-wide `/msgtoggle` and `/ignore` preferences
+- persistent network settings (`/msgtoggle`, `/networksetting`) and `/ignore` lists
 - per-player network stash contents
 - per-player daily stash deposit/withdraw usage
 - stash audit log history

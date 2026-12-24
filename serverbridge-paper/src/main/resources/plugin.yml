@@ -4,6 +4,8 @@ main: dev.e1ixyz.serverbridge.paper.ServerBridgePaperPlugin
 api-version: "1.21"
 authors:
   - e1ixyz
+softdepend:
+  - PlaceholderAPI
 commands:
   stash:
     description: Opens the shared proxy network stash.
@@ -22,7 +24,13 @@ commands:
   stashtoggle:
     description: Enables or disables the shared proxy network stash.
     permission: serverbridge.stashtoggle
+  networksetting:
+    description: Changes one of your network settings. Used by the settings menu.
+    usage: /<command> <messages|teleports|joins> [on|off]
+    permission: serverbridge.networksetting
 permissions:
+  serverbridge.networksetting:
+    default: true
   serverbridge.stashlog:
     default: op
   serverbridge.stashreset:

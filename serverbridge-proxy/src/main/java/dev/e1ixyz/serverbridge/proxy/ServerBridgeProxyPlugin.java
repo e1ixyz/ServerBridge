@@ -16,6 +16,7 @@ import com.velocitypowered.api.proxy.messages.MinecraftChannelIdentifier;
 import com.velocitypowered.api.proxy.server.RegisteredServer;
 import dev.e1ixyz.serverbridge.common.protocol.BridgeMessageType;
 import dev.e1ixyz.serverbridge.common.protocol.BridgeProtocol;
+import dev.e1ixyz.serverbridge.common.protocol.SocialSetting;
 import net.kyori.adventure.text.Component;
 import net.kyori.adventure.text.event.ClickEvent;
 import net.kyori.adventure.text.event.HoverEvent;
@@ -157,9 +158,14 @@ public final class ServerBridgeProxyPlugin {
             player,
             decoded.in().readBoolean(),
             decoded.in().readBoolean(),
-            decoded.in().readBoolean()
+            decoded.in().readBoolean(),
+            // Added with network settings; older backends don't send it.
+            decoded.in().available() > 0 && decoded.in().readBoolean()
         );
-        case MSG_TOGGLE -> handleMessageToggle(player, BridgeProtocol.readNullableString(decoded.in()));
+        case MSG_TOGGLE -> handleSocialSetting(player, SocialSetting.MESSAGES, BridgeProtocol.readNullableString(decoded.in()));
+        case SOCIAL_SETTING -> handleSocialSetting(player,
+            SocialSetting.byKey(BridgeProtocol.readString(decoded.in())),
+            BridgeProtocol.readNullableString(decoded.in()));
         case IGNORE_PLAYER -> handleIgnore(player, BridgeProtocol.readString(decoded.in()), decoded.in().readBoolean());
         case STASH_OPEN -> handleStashOpen(player);
         case STASH_CLOSE -> handleStashClose(player, BridgeProtocol.readUuid(decoded.in()));
@@ -248,13 +254,13 @@ public final class ServerBridgeProxyPlugin {
   }
 
   private void handlePlayerStateSync(ServerConnection connection, Player player, boolean joinLeaveEnabled,
-                                     boolean silentJoin, boolean silentLeave) {
+                                     boolean silentJoin, boolean silentLeave, boolean settingsAware) {
     ProxyConfig.Messages messages = messagesConfig();
     String serverName = connection.getServerInfo().getName();
     knownServers.put(player.getUniqueId(), serverName);
     JoinLeaveState previous = joinLeaveStates.put(
         player.getUniqueId(),
-        new JoinLeaveState(joinLeaveEnabled, silentJoin, silentLeave)
+        new JoinLeaveState(joinLeaveEnabled, silentJoin, silentLeave, settingsAware)
     );
     if (previous == null && joinLeaveEnabled && !silentJoin) {
       broadcast(render(messages.joinAnnouncement,
@@ -262,6 +268,8 @@ public final class ServerBridgeProxyPlugin {
           "player", player.getUsername(),
           "server", serverName));
     }
+    // Reply on the same connection: during a server switch it may not be the player's "current" one yet.
+    sendSocialState(player, connection);
     scheduleNetworkPlayerSnapshot();
   }
 
@@ -280,7 +288,7 @@ public final class ServerBridgeProxyPlugin {
       message(sender, messages.cannotMessageSelf);
       return;
     }
-    if (socialPreferencesStore != null && socialPreferencesStore.areMessagesDisabled(target.getUniqueId())) {
+    if (!settingEnabled(target, SocialSetting.MESSAGES)) {
       message(sender, messages.targetMessagesDisabled, "target", target.getUsername());
       return;
     }
@@ -327,6 +335,10 @@ public final class ServerBridgeProxyPlugin {
       message(requester, messages.cannotTargetSelf);
       return;
     }
+    if (!settingEnabled(target, SocialSetting.TELEPORT_REQUESTS)) {
+      message(requester, messages.targetTeleportRequestsDisabled, "target", target.getUsername());
+      return;
+    }
 
     pruneExpiredRequests(target.getUniqueId());
     TeleportRequest request = new TeleportRequest(requester.getUniqueId(), target.getUniqueId(), mode, System.currentTimeMillis());
@@ -354,7 +366,8 @@ public final class ServerBridgeProxyPlugin {
 
     int sent = 0;
     for (Player target : proxy.getAllPlayers()) {
-      if (target.getUniqueId().equals(requester.getUniqueId())) {
+      if (target.getUniqueId().equals(requester.getUniqueId())
+          || !settingEnabled(target, SocialSetting.TELEPORT_REQUESTS)) {
         continue;
       }
       pruneExpiredRequests(target.getUniqueId());
@@ -595,39 +608,65 @@ public final class ServerBridgeProxyPlugin {
     sendHomeList(player, homes, requestedPage <= 0 ? 1 : requestedPage, true, true);
   }
 
-  private void handleMessageToggle(Player player, String requestedState) {
+  /** Changes one of the player's own network settings; a blank state flips it. */
+  private void handleSocialSetting(Player player, SocialSetting setting, String requestedState) {
     ProxyConfig.Messages messages = messagesConfig();
-    if (config == null || !config.privateMessages) {
+    if (setting == SocialSetting.MESSAGES && (config == null || !config.privateMessages)) {
       message(player, messages.privateMessagingDisabled);
       return;
     }
-    if (socialPreferencesStore == null) {
+    if (setting == SocialSetting.TELEPORT_REQUESTS && (config == null || !config.teleports)) {
+      message(player, messages.networkTeleportsDisabled);
+      return;
+    }
+    Boolean wanted = requestedState == null || requestedState.isBlank() ? null
+        : "on".equalsIgnoreCase(requestedState) ? Boolean.TRUE
+        : "off".equalsIgnoreCase(requestedState) ? Boolean.FALSE : null;
+    boolean invalid = wanted == null && requestedState != null && !requestedState.isBlank();
+    if (setting == null || invalid || socialPreferencesStore == null) {
       message(player, messages.socialSettingsUpdateFailed);
       return;
     }
 
     try {
-      boolean disabled;
-      if (requestedState == null || requestedState.isBlank()) {
-        disabled = socialPreferencesStore.toggleMessagesDisabled(player.getUniqueId());
-      } else if ("on".equalsIgnoreCase(requestedState)) {
-        disabled = socialPreferencesStore.setMessagesDisabled(player.getUniqueId(), false);
-      } else if ("off".equalsIgnoreCase(requestedState)) {
-        disabled = socialPreferencesStore.setMessagesDisabled(player.getUniqueId(), true);
-      } else {
-        message(player, messages.socialSettingsUpdateFailed);
-        return;
+      boolean enabled = socialPreferencesStore.setEnabled(player.getUniqueId(), setting, wanted);
+      if (setting == SocialSetting.TELEPORT_REQUESTS && !enabled) {
+        requestsByTarget.remove(player.getUniqueId());
       }
-
-      if (disabled) {
-        message(player, messages.privateMessagesMuted);
-      } else {
-        message(player, messages.privateMessagesEnabled);
-      }
+      message(player, switch (setting) {
+        case MESSAGES -> enabled ? messages.privateMessagesEnabled : messages.privateMessagesMuted;
+        case TELEPORT_REQUESTS -> enabled ? messages.teleportRequestsEnabled : messages.teleportRequestsMuted;
+        case JOIN_MESSAGES -> enabled ? messages.joinMessagesShown : messages.joinMessagesHidden;
+      });
     } catch (IOException ex) {
-      logger.error("Failed to update message toggle for {}", player.getUsername(), ex);
+      logger.error("Failed to update the {} setting for {}", setting.key(), player.getUsername(), ex);
       message(player, messages.socialSettingsUpdateFailed);
     }
+    player.getCurrentServer().ifPresent(connection -> sendSocialState(player, connection));
+  }
+
+  /** Tells a player's backend how their settings stand, for menus and placeholders. Older backends are skipped. */
+  private void sendSocialState(Player player, ServerConnection connection) {
+    JoinLeaveState state = joinLeaveStates.get(player.getUniqueId());
+    if (socialPreferencesStore == null || state == null || !state.settingsAware()) {
+      return;
+    }
+    try {
+      connection.sendPluginMessage(channel, BridgeProtocol.encode(BridgeMessageType.SOCIAL_STATE, out -> {
+        BridgeProtocol.writeUuid(out, player.getUniqueId());
+        out.writeInt(SocialSetting.values().length);
+        for (SocialSetting setting : SocialSetting.values()) {
+          BridgeProtocol.writeString(out, setting.key());
+          out.writeBoolean(socialPreferencesStore.isEnabled(player.getUniqueId(), setting));
+        }
+      }));
+    } catch (IOException ex) {
+      logger.warn("Failed to send network settings for {}", player.getUsername(), ex);
+    }
+  }
+
+  private boolean settingEnabled(Player player, SocialSetting setting) {
+    return socialPreferencesStore == null || socialPreferencesStore.isEnabled(player.getUniqueId(), setting);
   }
 
   private void handleIgnore(Player player, String targetName, boolean forceRemove) {
@@ -1531,9 +1570,12 @@ public final class ServerBridgeProxyPlugin {
     }
   }
 
+  /** Join and leave announcements; players who hid them are skipped. */
   private void broadcast(Component component) {
     for (Player player : proxy.getAllPlayers()) {
-      player.sendMessage(component);
+      if (settingEnabled(player, SocialSetting.JOIN_MESSAGES)) {
+        player.sendMessage(component);
+      }
     }
   }
 
@@ -1589,6 +1631,6 @@ public final class ServerBridgeProxyPlugin {
   private record NetworkPlayerSnapshotEntry(String username, String server) {
   }
 
-  private record JoinLeaveState(boolean enabled, boolean silentJoin, boolean silentLeave) {
+  private record JoinLeaveState(boolean enabled, boolean silentJoin, boolean silentLeave, boolean settingsAware) {
   }
 }

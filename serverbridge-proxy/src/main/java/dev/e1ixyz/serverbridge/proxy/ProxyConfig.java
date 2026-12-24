@@ -44,6 +44,11 @@ public final class ProxyConfig {
     public String ignoreRemoved = "<green>You are no longer ignoring <target>.</green>";
     public String notIgnoringTarget = "<red>You are not ignoring <target>.</red>";
     public String socialSettingsUpdateFailed = "<red>Failed to update your social settings.</red>";
+    public String teleportRequestsEnabled = "<green>Players can now send you teleport requests.</green>";
+    public String teleportRequestsMuted = "<yellow>You will no longer receive teleport requests.</yellow>";
+    public String targetTeleportRequestsDisabled = "<red><target> is not accepting teleport requests.</red>";
+    public String joinMessagesShown = "<green>You will now see join and leave messages.</green>";
+    public String joinMessagesHidden = "<yellow>You will no longer see join and leave messages.</yellow>";
     public String networkTeleportsDisabled = "<red>Network teleports are disabled.</red>";
     public String cannotTargetSelf = "<red>You cannot target yourself.</red>";
     public String teleportRequestAlreadyPending = "<red>You already have a pending teleport request with <target>.</red>";
@@ -237,6 +242,11 @@ public final class ProxyConfig {
           ignoreRemoved: "<green>You are no longer ignoring <target>.</green>"
           notIgnoringTarget: "<red>You are not ignoring <target>.</red>"
           socialSettingsUpdateFailed: "<red>Failed to update your social settings.</red>"
+          teleportRequestsEnabled: "<green>Players can now send you teleport requests.</green>"
+          teleportRequestsMuted: "<yellow>You will no longer receive teleport requests.</yellow>"
+          targetTeleportRequestsDisabled: "<red><target> is not accepting teleport requests.</red>"
+          joinMessagesShown: "<green>You will now see join and leave messages.</green>"
+          joinMessagesHidden: "<yellow>You will no longer see join and leave messages.</yellow>"
           networkTeleportsDisabled: "<red>Network teleports are disabled.</red>"
           cannotTargetSelf: "<red>You cannot target yourself.</red>"
           teleportRequestAlreadyPending: "<red>You already have a pending teleport request with <target>.</red>"

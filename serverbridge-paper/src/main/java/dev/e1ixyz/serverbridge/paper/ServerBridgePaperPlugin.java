@@ -3,6 +3,7 @@ package dev.e1ixyz.serverbridge.paper;
 import com.destroystokyo.paper.event.server.AsyncTabCompleteEvent;
 import dev.e1ixyz.serverbridge.common.protocol.BridgeMessageType;
 import dev.e1ixyz.serverbridge.common.protocol.BridgeProtocol;
+import dev.e1ixyz.serverbridge.common.protocol.SocialSetting;
 import io.papermc.paper.event.player.AsyncChatEvent;
 import net.kyori.adventure.text.Component;
 import net.kyori.adventure.text.minimessage.MiniMessage;
@@ -28,6 +29,7 @@ import org.bukkit.event.inventory.InventoryDragEvent;
 import org.bukkit.event.player.PlayerCommandPreprocessEvent;
 import org.bukkit.event.player.PlayerJoinEvent;
 import org.bukkit.event.player.PlayerQuitEvent;
+import org.bukkit.event.player.PlayerRegisterChannelEvent;
 import org.bukkit.inventory.Inventory;
 import org.bukkit.inventory.InventoryHolder;
 import org.bukkit.inventory.ItemFlag;
@@ -142,6 +144,7 @@ public final class ServerBridgePaperPlugin extends JavaPlugin implements Listene
   private final ConcurrentMap<UUID, String> passthroughOnce = new ConcurrentHashMap<>();
   private final ConcurrentMap<String, NetworkPlayer> networkPlayers = new ConcurrentHashMap<>();
   private final ConcurrentMap<UUID, StashView> stashViews = new ConcurrentHashMap<>();
+  private final Map<UUID, Map<SocialSetting, Boolean>> socialStates = new java.util.concurrent.ConcurrentHashMap<>();
   private NamespacedKey guiItemMarkerKey;
 
   @Override
@@ -152,6 +155,9 @@ public final class ServerBridgePaperPlugin extends JavaPlugin implements Listene
     getServer().getPluginManager().registerEvents(this, this);
     getServer().getMessenger().registerOutgoingPluginChannel(this, BridgeProtocol.CHANNEL);
     getServer().getMessenger().registerIncomingPluginChannel(this, BridgeProtocol.CHANNEL, this);
+    if (getServer().getPluginManager().isPluginEnabled("PlaceholderAPI")) {
+      new SocialPlaceholders(this).register();
+    }
     getLogger().info("ServerBridge paper plugin enabled on channel " + BridgeProtocol.CHANNEL);
   }
 
@@ -174,6 +180,9 @@ public final class ServerBridgePaperPlugin extends JavaPlugin implements Listene
     if (STASH_TOGGLE_ALIASES.contains(commandName)) {
       return handleStashToggleCommand(player, label, args);
     }
+    if ("networksetting".equals(commandName)) {
+      return handleNetworkSettingCommand(player, args);
+    }
     return false;
   }
 
@@ -184,6 +193,7 @@ public final class ServerBridgePaperPlugin extends JavaPlugin implements Listene
     passthroughOnce.clear();
     networkPlayers.clear();
     stashViews.clear();
+    socialStates.clear();
   }
 
   @EventHandler(priority = EventPriority.HIGHEST)
@@ -195,11 +205,25 @@ public final class ServerBridgePaperPlugin extends JavaPlugin implements Listene
     Bukkit.getScheduler().runTask(this, () -> syncPlayerState(player));
   }
 
+  /**
+   * Bukkit drops plugin messages to a player whose channel isn't registered yet, and on a slow-ticking
+   * (hibernating) server that can still be the case a tick after they join. Sync again once it is; the
+   * proxy only announces the first sync.
+   */
+  @EventHandler
+  public void onChannelRegistered(PlayerRegisterChannelEvent event) {
+    if (BridgeProtocol.CHANNEL.equals(event.getChannel())) {
+      Player player = event.getPlayer();
+      Bukkit.getScheduler().runTask(this, () -> syncPlayerState(player));
+    }
+  }
+
   @EventHandler(priority = EventPriority.HIGHEST)
   public void onPlayerQuit(PlayerQuitEvent event) {
     if (shouldSuppressLocalJoinLeaveMessages()) {
       event.quitMessage(null);
     }
+    socialStates.remove(event.getPlayer().getUniqueId());
     StashView view = stashViews.get(event.getPlayer().getUniqueId());
     // ponytail: when a stash op is in flight (awaitingResponse) at quit, the pending deposit item is
     // intentionally NOT returned — returning it would dupe whenever the proxy actually committed.
@@ -497,6 +521,7 @@ public final class ServerBridgePaperPlugin extends JavaPlugin implements Listene
         }
         case NETWORK_PLAYER_SNAPSHOT -> updateNetworkPlayers(decoded.in().readInt(), decoded);
         case STASH_SYNC -> handleStashSync(sourcePlayer, decoded);
+        case SOCIAL_STATE -> updateSocialState(sourcePlayer, decoded);
         default -> getLogger().warning("Ignoring unsupported backend-bound bridge packet " + decoded.type());
       }
     } catch (Exception ex) {
@@ -591,6 +616,45 @@ public final class ServerBridgePaperPlugin extends JavaPlugin implements Listene
     return true;
   }
 
+  /** /networksetting <messages|teleports|joins> [on|off]. Menus use this; without a state it flips. */
+  private boolean handleNetworkSettingCommand(Player player, String[] args) {
+    SocialSetting setting = args.length < 1 ? null : SocialSetting.byKey(args[0]);
+    if (setting == null || args.length > 2 || (args.length == 2 && !isOnOff(args[1]))) {
+      return false;
+    }
+    try {
+      send(player, BridgeMessageType.SOCIAL_SETTING, out -> {
+        BridgeProtocol.writeString(out, setting.key());
+        BridgeProtocol.writeNullableString(out, args.length == 2 ? args[1] : null);
+      });
+    } catch (IOException ex) {
+      player.sendMessage(localMessage("messages.bridgeRequestFailed", DEFAULT_BRIDGE_REQUEST_FAILED, "reason", ex.getMessage()));
+    }
+    return true;
+  }
+
+  private void updateSocialState(Player carrier, BridgeProtocol.DecodedMessage decoded) throws IOException {
+    UUID playerUuid = BridgeProtocol.readUuid(decoded.in());
+    int count = decoded.in().readInt();
+    var state = new java.util.EnumMap<SocialSetting, Boolean>(SocialSetting.class);
+    for (int index = 0; index < count; index++) {
+      SocialSetting setting = SocialSetting.byKey(BridgeProtocol.readString(decoded.in()));
+      boolean enabled = decoded.in().readBoolean();
+      if (setting != null) {
+        state.put(setting, enabled);
+      }
+    }
+    if (carrier != null && carrier.getUniqueId().equals(playerUuid)) {
+      socialStates.put(playerUuid, Map.copyOf(state));
+    }
+  }
+
+  /** The player's setting as last reported by the proxy, or null if the proxy hasn't said yet. */
+  Boolean socialSetting(UUID playerUuid, SocialSetting setting) {
+    Map<SocialSetting, Boolean> state = socialStates.get(playerUuid);
+    return state == null ? null : state.get(setting);
+  }
+
   private boolean handleStashToggleCommand(Player player, String label, String[] args) {
     if (args.length > 1) {
       player.sendMessage(localMessage("messages.usageStashToggle", DEFAULT_USAGE_STASH_TOGGLE, "command", label == null ? "stashtoggle" : label));
@@ -664,6 +728,7 @@ public final class ServerBridgePaperPlugin extends JavaPlugin implements Listene
         out.writeBoolean(joinLeaveAnnouncementsEnabled());
         out.writeBoolean(hasSilentJoinPermission(player));
         out.writeBoolean(hasSilentLeavePermission(player));
+        out.writeBoolean(true); // understands SOCIAL_STATE
       });
     } catch (IOException ex) {
       getLogger().warning("Failed to sync player state for " + player.getName() + ": " + ex.getMessage());

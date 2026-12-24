@@ -1,5 +1,6 @@
 package dev.e1ixyz.serverbridge.proxy;
 
+import dev.e1ixyz.serverbridge.common.protocol.SocialSetting;
 import org.slf4j.Logger;
 import org.yaml.snakeyaml.Yaml;
 
@@ -13,6 +14,7 @@ import java.util.Comparator;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.Set;
 import java.util.UUID;
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.ConcurrentMap;
@@ -41,21 +43,23 @@ public final class SocialPreferencesStore {
     return store;
   }
 
-  public boolean areMessagesDisabled(UUID playerUuid) {
+  public boolean isEnabled(UUID playerUuid, SocialSetting setting) {
     PlayerPreferences preferences = this.preferences.get(playerUuid);
-    return preferences != null && preferences.messagesDisabled;
+    return preferences == null || !preferences.disabled.contains(setting);
   }
 
-  public synchronized boolean toggleMessagesDisabled(UUID playerUuid) throws IOException {
-    return setMessagesDisabled(playerUuid, !areMessagesDisabled(playerUuid));
-  }
-
-  public synchronized boolean setMessagesDisabled(UUID playerUuid, boolean disabled) throws IOException {
+  /** Sets a setting, or flips it when {@code enabled} is null. Returns the new value. */
+  public synchronized boolean setEnabled(UUID playerUuid, SocialSetting setting, Boolean enabled) throws IOException {
+    boolean next = enabled == null ? !isEnabled(playerUuid, setting) : enabled;
     PlayerPreferences preferences = this.preferences.computeIfAbsent(playerUuid, ignored -> new PlayerPreferences());
-    preferences.messagesDisabled = disabled;
+    if (next) {
+      preferences.disabled.remove(setting);
+    } else {
+      preferences.disabled.add(setting);
+    }
     prune(playerUuid, preferences);
     save();
-    return disabled;
+    return next;
   }
 
   public boolean isIgnoring(UUID playerUuid, UUID targetUuid) {
@@ -146,8 +150,11 @@ public final class SocialPreferencesStore {
         }
 
         PlayerPreferences preferences = new PlayerPreferences();
-        Object disabledObject = playerValues.get("messagesDisabled");
-        preferences.messagesDisabled = disabledObject instanceof Boolean disabled && disabled;
+        for (SocialSetting setting : SocialSetting.values()) {
+          if (Boolean.TRUE.equals(playerValues.get(setting.storageKey()))) {
+            preferences.disabled.add(setting);
+          }
+        }
 
         Object ignoresObject = playerValues.get("ignores");
         if (ignoresObject instanceof Map<?, ?> ignores) {
@@ -180,8 +187,10 @@ public final class SocialPreferencesStore {
       }
 
       Map<String, Object> player = new LinkedHashMap<>();
-      if (preferences.messagesDisabled) {
-        player.put("messagesDisabled", true);
+      for (SocialSetting setting : SocialSetting.values()) {
+        if (preferences.disabled.contains(setting)) {
+          player.put(setting.storageKey(), true);
+        }
       }
 
       if (!preferences.ignoredPlayers.isEmpty()) {
@@ -236,11 +245,11 @@ public final class SocialPreferencesStore {
   }
 
   private static final class PlayerPreferences {
-    private volatile boolean messagesDisabled;
+    private final Set<SocialSetting> disabled = ConcurrentHashMap.newKeySet();
     private final ConcurrentMap<UUID, String> ignoredPlayers = new ConcurrentHashMap<>();
 
     private boolean isDefault() {
-      return !messagesDisabled && ignoredPlayers.isEmpty();
+      return disabled.isEmpty() && ignoredPlayers.isEmpty();
     }
   }
 

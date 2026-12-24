@@ -27,10 +27,12 @@ public enum BridgeMessageType {
   STASH_LOGS(21),
   STASH_RESET(22),
   STASH_TOGGLE(23),
+  SOCIAL_SETTING(24),
   EXECUTE_PLAYER_COMMAND(101),
   TELEPORT_TO_PLAYER(102),
   NETWORK_PLAYER_SNAPSHOT(103),
-  STASH_SYNC(104);
+  STASH_SYNC(104),
+  SOCIAL_STATE(105);
 
   private static final Map<Integer, BridgeMessageType> BY_ID = new HashMap<>();
 
