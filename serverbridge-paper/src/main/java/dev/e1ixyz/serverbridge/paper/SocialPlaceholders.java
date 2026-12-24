@@ -4,7 +4,10 @@ import dev.e1ixyz.serverbridge.common.protocol.SocialSetting;
 import me.clip.placeholderapi.expansion.PlaceholderExpansion;
 import org.bukkit.OfflinePlayer;
 
-/** %serverbridge_messages%, %serverbridge_teleports% and %serverbridge_joins%: "on", "off", or empty if unknown. */
+/**
+ * %serverbridge_&lt;setting&gt;% is the player's value ("on", "off", ...), empty until the proxy has sent it.
+ * %serverbridge_servers_&lt;setting|all&gt;% lists the servers it applies to.
+ */
 final class SocialPlaceholders extends PlaceholderExpansion {
   private final ServerBridgePaperPlugin plugin;
 
@@ -34,11 +37,14 @@ final class SocialPlaceholders extends PlaceholderExpansion {
 
   @Override
   public String onRequest(OfflinePlayer player, String params) {
+    if (params.startsWith("servers_")) {
+      return plugin.serversFor(params.substring("servers_".length()));
+    }
     SocialSetting setting = SocialSetting.byKey(params);
     if (player == null || setting == null) {
       return null;
     }
-    Boolean enabled = plugin.socialSetting(player.getUniqueId(), setting);
-    return enabled == null ? "" : enabled ? "on" : "off";
+    String value = plugin.socialSetting(player.getUniqueId(), setting);
+    return value == null ? "" : value;
   }
 }

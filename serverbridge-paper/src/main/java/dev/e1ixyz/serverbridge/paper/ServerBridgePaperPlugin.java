@@ -17,6 +17,7 @@ import org.bukkit.NamespacedKey;
 import org.bukkit.block.Container;
 import org.bukkit.command.Command;
 import org.bukkit.command.CommandSender;
+import org.bukkit.configuration.ConfigurationSection;
 import org.bukkit.entity.Player;
 import org.bukkit.event.EventHandler;
 import org.bukkit.event.EventPriority;
@@ -62,6 +63,7 @@ public final class ServerBridgePaperPlugin extends JavaPlugin implements Listene
   private static final String DEFAULT_USAGE_STASH = "<red>Usage: /<command></red>";
   private static final String DEFAULT_USAGE_STASH_LOG = "<red>Usage: /<command> [player] [page]</red>";
   private static final String DEFAULT_USAGE_STASH_RESET = "<red>Usage: /<command> <player> [deposit|withdraw|all]</red>";
+  private static final String DEFAULT_SETTING_NO_PERMISSION = "<red>You don't have access to that setting.</red>";
   private static final String DEFAULT_USAGE_STASH_TOGGLE = "<red>Usage: /<command> [on|off]</red>";
   private static final String DEFAULT_BRIDGE_REQUEST_FAILED = "<red>Failed to send bridge request: <reason></red>";
   private static final String DEFAULT_STASH_DISABLED = "<red>The network stash is disabled on this server.</red>";
@@ -144,7 +146,9 @@ public final class ServerBridgePaperPlugin extends JavaPlugin implements Listene
   private final ConcurrentMap<UUID, String> passthroughOnce = new ConcurrentHashMap<>();
   private final ConcurrentMap<String, NetworkPlayer> networkPlayers = new ConcurrentHashMap<>();
   private final ConcurrentMap<UUID, StashView> stashViews = new ConcurrentHashMap<>();
-  private final Map<UUID, Map<SocialSetting, Boolean>> socialStates = new java.util.concurrent.ConcurrentHashMap<>();
+  private final Map<UUID, Map<SocialSetting, String>> socialStates = new java.util.concurrent.ConcurrentHashMap<>();
+  private final Map<UUID, Boolean> sentSilent = new java.util.concurrent.ConcurrentHashMap<>();
+  private volatile Map<String, String> settingServers = Map.of();
   private NamespacedKey guiItemMarkerKey;
 
   @Override
@@ -158,6 +162,7 @@ public final class ServerBridgePaperPlugin extends JavaPlugin implements Listene
     if (getServer().getPluginManager().isPluginEnabled("PlaceholderAPI")) {
       new SocialPlaceholders(this).register();
     }
+    getServer().getScheduler().runTaskTimer(this, this::resyncSilentPermissions, 100L, 100L);
     getLogger().info("ServerBridge paper plugin enabled on channel " + BridgeProtocol.CHANNEL);
   }
 
@@ -194,6 +199,7 @@ public final class ServerBridgePaperPlugin extends JavaPlugin implements Listene
     networkPlayers.clear();
     stashViews.clear();
     socialStates.clear();
+    sentSilent.clear();
   }
 
   @EventHandler(priority = EventPriority.HIGHEST)
@@ -224,6 +230,7 @@ public final class ServerBridgePaperPlugin extends JavaPlugin implements Listene
       event.quitMessage(null);
     }
     socialStates.remove(event.getPlayer().getUniqueId());
+    sentSilent.remove(event.getPlayer().getUniqueId());
     StashView view = stashViews.get(event.getPlayer().getUniqueId());
     // ponytail: when a stash op is in flight (awaitingResponse) at quit, the pending deposit item is
     // intentionally NOT returned — returning it would dupe whenever the proxy actually committed.
@@ -277,6 +284,13 @@ public final class ServerBridgePaperPlugin extends JavaPlugin implements Listene
     String bypass = passthroughOnce.get(player.getUniqueId());
     if (bypass != null && bypass.equalsIgnoreCase(invocation.baseCommand())) {
       passthroughOnce.remove(player.getUniqueId(), bypass);
+      return;
+    }
+
+    SocialSetting typedSetting = settingForCommand(invocation);
+    if (typedSetting != null) {
+      event.setCancelled(true);
+      changeSetting(player, typedSetting, null);
       return;
     }
 
@@ -616,43 +630,114 @@ public final class ServerBridgePaperPlugin extends JavaPlugin implements Listene
     return true;
   }
 
-  /** /networksetting <messages|teleports|joins> [on|off]. Menus use this; without a state it flips. */
+  /** /networksetting &lt;setting&gt; [value]. Menus use this; without a value it moves to the next one. */
   private boolean handleNetworkSettingCommand(Player player, String[] args) {
     SocialSetting setting = args.length < 1 ? null : SocialSetting.byKey(args[0]);
-    if (setting == null || args.length > 2 || (args.length == 2 && !isOnOff(args[1]))) {
+    if (setting == null || args.length > 2 || (args.length == 2 && setting.parse(args[1]) == null)) {
       return false;
+    }
+    changeSetting(player, setting, args.length == 2 ? args[1] : null);
+    return true;
+  }
+
+  private void changeSetting(Player player, SocialSetting setting, String value) {
+    String permission = getConfig().getString("networkSettings.permissions." + setting.key(), "");
+    if (!permission.isBlank() && !player.hasPermission(permission)) {
+      player.sendMessage(localMessage("messages.settingNoPermission", DEFAULT_SETTING_NO_PERMISSION));
+      return;
     }
     try {
       send(player, BridgeMessageType.SOCIAL_SETTING, out -> {
         BridgeProtocol.writeString(out, setting.key());
-        BridgeProtocol.writeNullableString(out, args.length == 2 ? args[1] : null);
+        BridgeProtocol.writeNullableString(out, value);
       });
     } catch (IOException ex) {
       player.sendMessage(localMessage("messages.bridgeRequestFailed", DEFAULT_BRIDGE_REQUEST_FAILED, "reason", ex.getMessage()));
     }
-    return true;
+  }
+
+  /** The setting a typed command such as "glow" or "lb toggle" stands for (networkSettings.commands), or null. */
+  private SocialSetting settingForCommand(CommandInvocation invocation) {
+    ConfigurationSection commands = getConfig().getConfigurationSection("networkSettings.commands");
+    if (commands == null) {
+      return null;
+    }
+    String typed = (invocation.baseCommand() + " " + join(invocation.args(), 0)).trim().toLowerCase(Locale.ROOT);
+    return SocialSetting.byKey(commands.getString(typed));
   }
 
   private void updateSocialState(Player carrier, BridgeProtocol.DecodedMessage decoded) throws IOException {
     UUID playerUuid = BridgeProtocol.readUuid(decoded.in());
+    String everywhere = BridgeProtocol.readString(decoded.in());
     int count = decoded.in().readInt();
-    var state = new java.util.EnumMap<SocialSetting, Boolean>(SocialSetting.class);
+    var state = new java.util.EnumMap<SocialSetting, String>(SocialSetting.class);
+    var servers = new java.util.HashMap<String, String>();
+    servers.put("all", everywhere);
     for (int index = 0; index < count; index++) {
       SocialSetting setting = SocialSetting.byKey(BridgeProtocol.readString(decoded.in()));
-      boolean enabled = decoded.in().readBoolean();
-      if (setting != null) {
-        state.put(setting, enabled);
+      String value = BridgeProtocol.readString(decoded.in());
+      String appliesTo = BridgeProtocol.readString(decoded.in());
+      if (setting != null && setting.parse(value) != null) {
+        state.put(setting, setting.parse(value));
+        servers.put(setting.key(), appliesTo);
       }
     }
-    if (carrier != null && carrier.getUniqueId().equals(playerUuid)) {
-      socialStates.put(playerUuid, Map.copyOf(state));
+    if (carrier == null || !carrier.getUniqueId().equals(playerUuid)) {
+      return;
+    }
+    settingServers = Map.copyOf(servers);
+    Map<SocialSetting, String> previous = socialStates.put(playerUuid, Map.copyOf(state));
+    state.forEach((setting, value) -> {
+      if (previous == null || !value.equals(previous.get(setting))) {
+        applySetting(carrier, setting, value);
+      }
+    });
+  }
+
+  /**
+   * Hands a setting to whatever implements it here, using the command in networkSettings.apply. That is either
+   * one command with %value%, or a command per value. Servers without the feature leave it out.
+   */
+  private void applySetting(Player player, SocialSetting setting, String value) {
+    String path = "networkSettings.apply." + setting.key();
+    String command = getConfig().isConfigurationSection(path) ? getConfig().getString(path + "." + value) : getConfig().getString(path);
+    if (command == null || command.isBlank()) {
+      return;
+    }
+    // This sender has console rights, but its feedback doesn't reach the log or online staff.
+    CommandSender quiet = Bukkit.createCommandSender(feedback -> { });
+    try {
+      if (!Bukkit.dispatchCommand(quiet, command.replace("%player%", player.getName()).replace("%value%", value))) {
+        getLogger().warning("networkSettings.apply." + setting.key() + " isn't a command on this server: " + command);
+      }
+    } catch (org.bukkit.command.CommandException ex) {
+      getLogger().warning("Could not apply " + setting.key() + " for " + player.getName() + ": " + ex.getMessage());
     }
   }
 
   /** The player's setting as last reported by the proxy, or null if the proxy hasn't said yet. */
-  Boolean socialSetting(UUID playerUuid, SocialSetting setting) {
-    Map<SocialSetting, Boolean> state = socialStates.get(playerUuid);
+  String socialSetting(UUID playerUuid, SocialSetting setting) {
+    Map<SocialSetting, String> state = socialStates.get(playerUuid);
     return state == null ? null : state.get(setting);
+  }
+
+  /** The servers a setting applies to ("all" for every server), or "" until the proxy has said. */
+  String serversFor(String key) {
+    return settingServers.getOrDefault(key, "");
+  }
+
+  /** Silent join can be switched while online, and the proxy needs to know before the player leaves. */
+  private void resyncSilentPermissions() {
+    for (Player player : Bukkit.getOnlinePlayers()) {
+      Boolean sent = sentSilent.get(player.getUniqueId());
+      if (sent != null && sent != silent(player)) {
+        syncPlayerState(player);
+      }
+    }
+  }
+
+  private boolean silent(Player player) {
+    return hasSilentJoinPermission(player) && hasSilentLeavePermission(player);
   }
 
   private boolean handleStashToggleCommand(Player player, String label, String[] args) {
@@ -728,8 +813,9 @@ public final class ServerBridgePaperPlugin extends JavaPlugin implements Listene
         out.writeBoolean(joinLeaveAnnouncementsEnabled());
         out.writeBoolean(hasSilentJoinPermission(player));
         out.writeBoolean(hasSilentLeavePermission(player));
-        out.writeBoolean(true); // understands SOCIAL_STATE
+        out.writeByte(SocialSetting.PROTOCOL);
       });
+      sentSilent.put(player.getUniqueId(), silent(player));
     } catch (IOException ex) {
       getLogger().warning("Failed to sync player state for " + player.getName() + ": " + ex.getMessage());
     }

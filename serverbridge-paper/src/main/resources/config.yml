@@ -55,3 +55,24 @@ messages:
   stashOverflowDropped: "<yellow>Your inventory filled up, so the withdrawn stack was dropped at your feet.</yellow>"
   stashReturnedInput: "<yellow>The stash input item was returned to your inventory.</yellow>"
   stashDroppedInput: "<yellow>Your inventory was full, so the stash input item was dropped at your feet.</yellow>"
+
+# Settings players keep on every server (/networksetting <setting> [value]). The proxy stores them.
+# Settings: messages, teleports, joins, glow, coords, claimalerts, leaderboard, silentclaims.
+networkSettings:
+  # How this server puts a setting into effect when a player joins or changes it: a command run with console
+  # rights, or one command per value. Leave a setting out if the server doesn't have the feature.
+  # apply:
+  #   glow: "glow %player% %value%"
+  #   coords:
+  #     "on": "scoreboard players set %player% ch_toggleCons 1"
+  #     "off": "scoreboard players set %player% ch_toggleCons -1"
+  apply: {}
+  # Typed commands that should change the shared setting instead of running locally.
+  # commands:
+  #   glow: glow
+  #   "lb toggle": leaderboard
+  commands: {}
+  # Permission needed to change a setting; settings without one are open to everyone.
+  # permissions:
+  #   glow: glowing.glow
+  permissions: {}

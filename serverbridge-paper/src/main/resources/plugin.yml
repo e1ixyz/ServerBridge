@@ -26,7 +26,7 @@ commands:
     permission: serverbridge.stashtoggle
   networksetting:
     description: Changes one of your network settings. Used by the settings menu.
-    usage: /<command> <messages|teleports|joins> [on|off]
+    usage: /<command> <setting> [value]
     permission: serverbridge.networksetting
 permissions:
   serverbridge.networksetting:

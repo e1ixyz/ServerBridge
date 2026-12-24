@@ -14,7 +14,6 @@ import java.util.Comparator;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
-import java.util.Set;
 import java.util.UUID;
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.ConcurrentMap;
@@ -43,20 +42,16 @@ public final class SocialPreferencesStore {
     return store;
   }
 
-  public boolean isEnabled(UUID playerUuid, SocialSetting setting) {
+  public String value(UUID playerUuid, SocialSetting setting) {
     PlayerPreferences preferences = this.preferences.get(playerUuid);
-    return preferences == null || !preferences.disabled.contains(setting);
+    return preferences == null ? setting.defaultValue() : preferences.values.getOrDefault(setting, setting.defaultValue());
   }
 
-  /** Sets a setting, or flips it when {@code enabled} is null. Returns the new value. */
-  public synchronized boolean setEnabled(UUID playerUuid, SocialSetting setting, Boolean enabled) throws IOException {
-    boolean next = enabled == null ? !isEnabled(playerUuid, setting) : enabled;
+  /** Sets a setting, or moves it to its next value when {@code value} is null. Returns the new value. */
+  public synchronized String set(UUID playerUuid, SocialSetting setting, String value) throws IOException {
+    String next = value == null ? setting.next(value(playerUuid, setting)) : value;
     PlayerPreferences preferences = this.preferences.computeIfAbsent(playerUuid, ignored -> new PlayerPreferences());
-    if (next) {
-      preferences.disabled.remove(setting);
-    } else {
-      preferences.disabled.add(setting);
-    }
+    preferences.put(setting, next);
     prune(playerUuid, preferences);
     save();
     return next;
@@ -150,9 +145,19 @@ public final class SocialPreferencesStore {
         }
 
         PlayerPreferences preferences = new PlayerPreferences();
+        Map<?, ?> stored = playerValues.get("settings") instanceof Map<?, ?> map ? map : Map.of();
         for (SocialSetting setting : SocialSetting.values()) {
-          if (Boolean.TRUE.equals(playerValues.get(setting.storageKey()))) {
-            preferences.disabled.add(setting);
+          if (setting.legacyKey() != null) {
+            if (Boolean.TRUE.equals(playerValues.get(setting.legacyKey()))) {
+              preferences.put(setting, "off");
+            }
+            continue;
+          }
+          Object raw = stored.get(setting.key());
+          // A hand-edited on/off without quotes is a YAML boolean.
+          String value = setting.parse(raw instanceof Boolean flag ? (flag ? "on" : "off") : String.valueOf(raw));
+          if (value != null) {
+            preferences.put(setting, value);
           }
         }
 
@@ -187,10 +192,17 @@ public final class SocialPreferencesStore {
       }
 
       Map<String, Object> player = new LinkedHashMap<>();
+      Map<String, Object> settings = new LinkedHashMap<>();
       for (SocialSetting setting : SocialSetting.values()) {
-        if (preferences.disabled.contains(setting)) {
-          player.put(setting.storageKey(), true);
+        String value = preferences.values.get(setting);
+        if (value != null && setting.legacyKey() != null) {
+          player.put(setting.legacyKey(), true);
+        } else if (value != null) {
+          settings.put(setting.key(), value);
         }
+      }
+      if (!settings.isEmpty()) {
+        player.put("settings", settings);
       }
 
       if (!preferences.ignoredPlayers.isEmpty()) {
@@ -245,11 +257,20 @@ public final class SocialPreferencesStore {
   }
 
   private static final class PlayerPreferences {
-    private final Set<SocialSetting> disabled = ConcurrentHashMap.newKeySet();
+    /** Only values that differ from the default. */
+    private final ConcurrentMap<SocialSetting, String> values = new ConcurrentHashMap<>();
     private final ConcurrentMap<UUID, String> ignoredPlayers = new ConcurrentHashMap<>();
 
+    private void put(SocialSetting setting, String value) {
+      if (setting.defaultValue().equals(value)) {
+        values.remove(setting);
+      } else {
+        values.put(setting, value);
+      }
+    }
+
     private boolean isDefault() {
-      return disabled.isEmpty() && ignoredPlayers.isEmpty();
+      return values.isEmpty() && ignoredPlayers.isEmpty();
     }
   }
 

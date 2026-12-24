@@ -23,6 +23,11 @@ public final class ProxyConfig {
   public int teleportRequestTimeoutSeconds = 120;
   public ServerManagerCompatibility serverManagerCompatibility = new ServerManagerCompatibility();
   public Messages messages = new Messages();
+  /**
+   * Which servers a network setting has an effect on, by setting name, shown to players as "Applies to".
+   * A setting that isn't listed applies to every server.
+   */
+  public java.util.Map<String, java.util.List<String>> settingServers = new java.util.LinkedHashMap<>();
 
   public static final class Messages {
     public String privateMessagingDisabled = "<red>Private messaging is disabled.</red>";
@@ -44,6 +49,8 @@ public final class ProxyConfig {
     public String ignoreRemoved = "<green>You are no longer ignoring <target>.</green>";
     public String notIgnoringTarget = "<red>You are not ignoring <target>.</red>";
     public String socialSettingsUpdateFailed = "<red>Failed to update your social settings.</red>";
+    public String networkSettingChanged = "<green><setting>: <value>.</green>";
+    public String networkSettingApplies = " <gray>Applies to <servers>.</gray>";
     public String teleportRequestsEnabled = "<green>Players can now send you teleport requests.</green>";
     public String teleportRequestsMuted = "<yellow>You will no longer receive teleport requests.</yellow>";
     public String targetTeleportRequestsDisabled = "<red><target> is not accepting teleport requests.</red>";
@@ -242,6 +249,8 @@ public final class ProxyConfig {
           ignoreRemoved: "<green>You are no longer ignoring <target>.</green>"
           notIgnoringTarget: "<red>You are not ignoring <target>.</red>"
           socialSettingsUpdateFailed: "<red>Failed to update your social settings.</red>"
+          networkSettingChanged: "<green><setting>: <value>.</green>"
+          networkSettingApplies: " <gray>Applies to <servers>.</gray>"
           teleportRequestsEnabled: "<green>Players can now send you teleport requests.</green>"
           teleportRequestsMuted: "<yellow>You will no longer receive teleport requests.</yellow>"
           targetTeleportRequestsDisabled: "<red><target> is not accepting teleport requests.</red>"

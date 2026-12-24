@@ -160,7 +160,7 @@ public final class ServerBridgeProxyPlugin {
             decoded.in().readBoolean(),
             decoded.in().readBoolean(),
             // Added with network settings; older backends don't send it.
-            decoded.in().available() > 0 && decoded.in().readBoolean()
+            decoded.in().available() > 0 ? decoded.in().readUnsignedByte() : 0
         );
         case MSG_TOGGLE -> handleSocialSetting(player, SocialSetting.MESSAGES, BridgeProtocol.readNullableString(decoded.in()));
         case SOCIAL_SETTING -> handleSocialSetting(player,
@@ -254,13 +254,13 @@ public final class ServerBridgeProxyPlugin {
   }
 
   private void handlePlayerStateSync(ServerConnection connection, Player player, boolean joinLeaveEnabled,
-                                     boolean silentJoin, boolean silentLeave, boolean settingsAware) {
+                                     boolean silentJoin, boolean silentLeave, int settingsProtocol) {
     ProxyConfig.Messages messages = messagesConfig();
     String serverName = connection.getServerInfo().getName();
     knownServers.put(player.getUniqueId(), serverName);
     JoinLeaveState previous = joinLeaveStates.put(
         player.getUniqueId(),
-        new JoinLeaveState(joinLeaveEnabled, silentJoin, silentLeave, settingsAware)
+        new JoinLeaveState(joinLeaveEnabled, silentJoin, silentLeave, settingsProtocol)
     );
     if (previous == null && joinLeaveEnabled && !silentJoin) {
       broadcast(render(messages.joinAnnouncement,
@@ -608,8 +608,8 @@ public final class ServerBridgeProxyPlugin {
     sendHomeList(player, homes, requestedPage <= 0 ? 1 : requestedPage, true, true);
   }
 
-  /** Changes one of the player's own network settings; a blank state flips it. */
-  private void handleSocialSetting(Player player, SocialSetting setting, String requestedState) {
+  /** Changes one of the player's own settings; a blank value moves to the next one. */
+  private void handleSocialSetting(Player player, SocialSetting setting, String requested) {
     ProxyConfig.Messages messages = messagesConfig();
     if (setting == SocialSetting.MESSAGES && (config == null || !config.privateMessages)) {
       message(player, messages.privateMessagingDisabled);
@@ -619,25 +619,27 @@ public final class ServerBridgeProxyPlugin {
       message(player, messages.networkTeleportsDisabled);
       return;
     }
-    Boolean wanted = requestedState == null || requestedState.isBlank() ? null
-        : "on".equalsIgnoreCase(requestedState) ? Boolean.TRUE
-        : "off".equalsIgnoreCase(requestedState) ? Boolean.FALSE : null;
-    boolean invalid = wanted == null && requestedState != null && !requestedState.isBlank();
-    if (setting == null || invalid || socialPreferencesStore == null) {
+    boolean blank = requested == null || requested.isBlank();
+    String wanted = setting == null || blank ? null : setting.parse(requested);
+    if (setting == null || (!blank && wanted == null) || socialPreferencesStore == null) {
       message(player, messages.socialSettingsUpdateFailed);
       return;
     }
 
     try {
-      boolean enabled = socialPreferencesStore.setEnabled(player.getUniqueId(), setting, wanted);
-      if (setting == SocialSetting.TELEPORT_REQUESTS && !enabled) {
+      String value = socialPreferencesStore.set(player.getUniqueId(), setting, wanted);
+      boolean on = value.equals("on");
+      if (setting == SocialSetting.TELEPORT_REQUESTS && !on) {
         requestsByTarget.remove(player.getUniqueId());
       }
-      message(player, switch (setting) {
-        case MESSAGES -> enabled ? messages.privateMessagesEnabled : messages.privateMessagesMuted;
-        case TELEPORT_REQUESTS -> enabled ? messages.teleportRequestsEnabled : messages.teleportRequestsMuted;
-        case JOIN_MESSAGES -> enabled ? messages.joinMessagesShown : messages.joinMessagesHidden;
-      });
+      String text = switch (setting) {
+        case MESSAGES -> on ? messages.privateMessagesEnabled : messages.privateMessagesMuted;
+        case TELEPORT_REQUESTS -> on ? messages.teleportRequestsEnabled : messages.teleportRequestsMuted;
+        case JOIN_MESSAGES -> on ? messages.joinMessagesShown : messages.joinMessagesHidden;
+        default -> messages.networkSettingChanged;
+      };
+      message(player, text + messages.networkSettingApplies,
+          "setting", setting.label(), "value", value, "servers", serversFor(setting));
     } catch (IOException ex) {
       logger.error("Failed to update the {} setting for {}", setting.key(), player.getUsername(), ex);
       message(player, messages.socialSettingsUpdateFailed);
@@ -645,19 +647,21 @@ public final class ServerBridgeProxyPlugin {
     player.getCurrentServer().ifPresent(connection -> sendSocialState(player, connection));
   }
 
-  /** Tells a player's backend how their settings stand, for menus and placeholders. Older backends are skipped. */
+  /** Tells a player's backend their settings, so menus can show them and plugins there can apply them. */
   private void sendSocialState(Player player, ServerConnection connection) {
     JoinLeaveState state = joinLeaveStates.get(player.getUniqueId());
-    if (socialPreferencesStore == null || state == null || !state.settingsAware()) {
+    if (socialPreferencesStore == null || state == null || state.settingsProtocol() != SocialSetting.PROTOCOL) {
       return;
     }
     try {
       connection.sendPluginMessage(channel, BridgeProtocol.encode(BridgeMessageType.SOCIAL_STATE, out -> {
         BridgeProtocol.writeUuid(out, player.getUniqueId());
+        BridgeProtocol.writeString(out, allServers());
         out.writeInt(SocialSetting.values().length);
         for (SocialSetting setting : SocialSetting.values()) {
           BridgeProtocol.writeString(out, setting.key());
-          out.writeBoolean(socialPreferencesStore.isEnabled(player.getUniqueId(), setting));
+          BridgeProtocol.writeString(out, socialPreferencesStore.value(player.getUniqueId(), setting));
+          BridgeProtocol.writeString(out, serversFor(setting));
         }
       }));
     } catch (IOException ex) {
@@ -665,8 +669,18 @@ public final class ServerBridgeProxyPlugin {
     }
   }
 
+  private String serversFor(SocialSetting setting) {
+    List<String> servers = config == null || config.settingServers == null ? null : config.settingServers.get(setting.key());
+    return servers == null || servers.isEmpty() ? allServers() : String.join(", ", servers);
+  }
+
+  private String allServers() {
+    return proxy.getAllServers().stream().map(server -> server.getServerInfo().getName())
+        .sorted(String.CASE_INSENSITIVE_ORDER).collect(java.util.stream.Collectors.joining(", "));
+  }
+
   private boolean settingEnabled(Player player, SocialSetting setting) {
-    return socialPreferencesStore == null || socialPreferencesStore.isEnabled(player.getUniqueId(), setting);
+    return socialPreferencesStore == null || socialPreferencesStore.value(player.getUniqueId(), setting).equals("on");
   }
 
   private void handleIgnore(Player player, String targetName, boolean forceRemove) {
@@ -1631,6 +1645,6 @@ public final class ServerBridgeProxyPlugin {
   private record NetworkPlayerSnapshotEntry(String username, String server) {
   }
 
-  private record JoinLeaveState(boolean enabled, boolean silentJoin, boolean silentLeave, boolean settingsAware) {
+  private record JoinLeaveState(boolean enabled, boolean silentJoin, boolean silentLeave, int settingsProtocol) {
   }
 }

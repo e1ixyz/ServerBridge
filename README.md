@@ -121,13 +121,50 @@ The bridge currently intercepts these EssentialsX command families and their ali
 
 ### Network settings
 
-`/networksetting <messages|teleports|joins> [on|off]` changes one of the player's own settings. Leave out the state to flip it. Everything is on by default, and each setting follows the player to every server.
+Settings that follow a player to every server. The proxy stores them in `social-preferences.yml`.
 
-- `messages`: receive private messages. `/msgtoggle` changes the same setting.
-- `teleports`: receive `/tpa`, `/tpahere` and `/tpaall` requests. Turning it off also drops any that are waiting.
-- `joins`: see other players join and leave the network.
+| Setting | Values (first is the default) | Needs |
+|---|---|---|
+| `messages` | `on`, `off` | nothing; `/msgtoggle` changes it too |
+| `teleports` | `on`, `off` | nothing; turning it off drops requests that are waiting |
+| `joins` | `on`, `off` | nothing; hides other players' join and leave messages |
+| `glow` | `off`, `on` | GlowPlugin 1.1 |
+| `coords` | `off`, `on` | the Vanilla Tweaks coordinates HUD datapack |
+| `claimalerts` | `on`, `off` | VisualClaims |
+| `leaderboard` | `leaderboard`, `alliances`, `off` | VisualClaims |
+| `silentclaims` | `off`, `on` | VisualClaims |
 
-With PlaceholderAPI installed on the backend, `%serverbridge_messages%`, `%serverbridge_teleports%` and `%serverbridge_joins%` return `on` or `off`, so a menu plugin can show the current state.
+`/networksetting <setting> [value]` changes one. Without a value it moves to the next one.
+
+Each backend decides how a setting takes effect, in its own `config.yml`:
+
+```yaml
+networkSettings:
+  apply:                      # run with console rights when a player joins or changes the setting
+    glow: "glow %player% %value%"
+    claimalerts: "claimalerts %player% %value%"
+    leaderboard: "leaderboard %player% %value%"
+    silentclaims: "silentvisit %player% %value%"
+    coords:
+      "on": "scoreboard players set %player% ch_toggleCons 1"
+      "off": "scoreboard players set %player% ch_toggleCons -1"
+  commands:                   # typed commands that should change the shared setting
+    glow: glow
+    "lb toggle": leaderboard
+  permissions:
+    silentclaims: visclaims.silentvisit
+```
+
+Leave a setting out of `apply` on servers that don't have the feature. Players can still change it there. On the proxy, `settingServers` lists where a setting has an effect, for the "Applies to" text. Settings that aren't listed apply everywhere:
+
+```yaml
+settingServers:
+  coords: [survival, creative]
+```
+
+With PlaceholderAPI on the backend, `%serverbridge_<setting>%` returns the player's value and `%serverbridge_servers_<setting>%` the servers it applies to (`%serverbridge_servers_all%` for every server).
+
+Update the proxy and all backends together. An older backend still works, but it doesn't get the settings.
 
 ### Ignore
 

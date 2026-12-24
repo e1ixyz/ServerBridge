@@ -1,29 +1,64 @@
 package dev.e1ixyz.serverbridge.common.protocol;
 
+import java.util.List;
 import java.util.Locale;
 
-/** Per-player network settings. All are on by default; the proxy only stores the ones switched off. */
+/**
+ * Per-player settings that follow a player to every server. The first value is the default; the proxy only
+ * stores the others. Changing a setting without naming a value moves to the next one in the list.
+ */
 public enum SocialSetting {
-  MESSAGES("messages", "messagesDisabled"),
-  TELEPORT_REQUESTS("teleports", "teleportRequestsDisabled"),
-  JOIN_MESSAGES("joins", "joinMessagesHidden");
+  MESSAGES("messages", "Private messages", "messagesDisabled", "on", "off"),
+  TELEPORT_REQUESTS("teleports", "Teleport requests", "teleportRequestsDisabled", "on", "off"),
+  JOIN_MESSAGES("joins", "Join messages", "joinMessagesHidden", "on", "off"),
+  GLOW("glow", "Glow", null, "off", "on"),
+  COORDS("coords", "Coords", null, "off", "on"),
+  CLAIM_ALERTS("claimalerts", "Claim notifications", null, "on", "off"),
+  LEADERBOARD("leaderboard", "Leaderboard", null, "leaderboard", "alliances", "off"),
+  SILENT_CLAIMS("silentclaims", "Silent claims", null, "off", "on");
+
+  /** Sent by a backend that understands SOCIAL_STATE as written by this version. */
+  public static final int PROTOCOL = 2;
 
   private final String key;
-  private final String storageKey;
+  private final String label;
+  private final String legacyKey;
+  private final List<String> values;
 
-  SocialSetting(String key, String storageKey) {
+  SocialSetting(String key, String label, String legacyKey, String... values) {
     this.key = key;
-    this.storageKey = storageKey;
+    this.label = label;
+    this.legacyKey = legacyKey;
+    this.values = List.of(values);
   }
 
-  /** Name used in commands and placeholders. */
+  /** Name used in commands, placeholders and social-preferences.yml. */
   public String key() {
     return key;
   }
 
-  /** Name used in social-preferences.yml; true there means the setting is off. */
-  public String storageKey() {
-    return storageKey;
+  /** Name shown to players. */
+  public String label() {
+    return label;
+  }
+
+  /** The original "true means off" name in social-preferences.yml, or null. */
+  public String legacyKey() {
+    return legacyKey;
+  }
+
+  public String defaultValue() {
+    return values.get(0);
+  }
+
+  public String next(String current) {
+    return values.get((values.indexOf(current) + 1) % values.size());
+  }
+
+  /** The matching value in its usual spelling, or null if this setting doesn't have it. */
+  public String parse(String raw) {
+    String wanted = raw == null ? "" : raw.trim().toLowerCase(Locale.ROOT);
+    return values.contains(wanted) ? wanted : null;
   }
 
   public static SocialSetting byKey(String raw) {
