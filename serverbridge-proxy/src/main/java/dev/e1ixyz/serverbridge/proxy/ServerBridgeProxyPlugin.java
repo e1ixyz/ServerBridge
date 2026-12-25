@@ -558,7 +558,9 @@ public final class ServerBridgeProxyPlugin {
 
     List<HomeService.HomeEntry> homes = homeService.listHomes(player.getUniqueId(), player.getUsername());
     if (homes.isEmpty()) {
-      message(player, messages.noHomesFound);
+      if (!config.homesMenu || !homesScreen(homes, null).sendTo(player)) {
+        message(player, messages.noHomesFound);
+      }
       return;
     }
 
@@ -602,7 +604,9 @@ public final class ServerBridgeProxyPlugin {
     }
     List<HomeService.HomeEntry> homes = homeService.listHomes(player.getUniqueId(), player.getUsername());
     if (homes.isEmpty()) {
-      message(player, messages.noHomesFound);
+      if (!config.homesMenu || !homesScreen(homes, null).sendTo(player)) {
+        message(player, messages.noHomesFound);
+      }
       return;
     }
     sendHomeList(player, homes, requestedPage <= 0 ? 1 : requestedPage, true, true);
@@ -627,7 +631,12 @@ public final class ServerBridgeProxyPlugin {
     }
 
     try {
-      String value = socialPreferencesStore.set(player.getUniqueId(), setting, wanted);
+      String value = setting.stored() ? socialPreferencesStore.set(player.getUniqueId(), setting, wanted)
+          : serverManagerAccessor.setJoinPreference(player.getUniqueId(), wanted);
+      if (value == null) {
+        message(player, messages.socialSettingsUpdateFailed);
+        return;
+      }
       boolean on = value.equals("on");
       if (setting == SocialSetting.TELEPORT_REQUESTS && !on) {
         requestsByTarget.remove(player.getUniqueId());
@@ -660,7 +669,8 @@ public final class ServerBridgeProxyPlugin {
         out.writeInt(SocialSetting.values().length);
         for (SocialSetting setting : SocialSetting.values()) {
           BridgeProtocol.writeString(out, setting.key());
-          BridgeProtocol.writeString(out, socialPreferencesStore.value(player.getUniqueId(), setting));
+          BridgeProtocol.writeString(out, setting.stored() ? socialPreferencesStore.value(player.getUniqueId(), setting)
+              : serverManagerAccessor.joinPreference(player.getUniqueId()));
           BridgeProtocol.writeString(out, serversFor(setting));
         }
       }));
@@ -1021,6 +1031,10 @@ public final class ServerBridgeProxyPlugin {
     }).thenComparing(HomeService.HomeEntry::server, String.CASE_INSENSITIVE_ORDER)
         .thenComparing(HomeService.HomeEntry::name, String.CASE_INSENSITIVE_ORDER));
 
+    if (config != null && config.homesMenu && homesScreen(sorted, currentServer).sendTo(player)) {
+      return;
+    }
+
     int totalPages = 1;
     int page = 1;
     List<HomeService.HomeEntry> visibleHomes = sorted;
@@ -1052,6 +1066,22 @@ public final class ServerBridgeProxyPlugin {
     if (paginate && totalPages > 1) {
       player.sendMessage(buildHomePaginationLine(messages, page, totalPages));
     }
+  }
+
+  /** Homes as a ChatMenu screen with a tab per server, in the order they come in. */
+  private static ChatMenuScreen homesScreen(List<HomeService.HomeEntry> homes, String currentServer) {
+    Map<String, List<ChatMenuScreen.Button>> byServer = new LinkedHashMap<>();
+    for (HomeService.HomeEntry home : homes) {
+      boolean here = home.server().equalsIgnoreCase(currentServer);
+      byServer.computeIfAbsent(home.server(), ignored -> new ArrayList<>()).add(new ChatMenuScreen.Button(
+          "&f" + home.name(), here ? "&7Go to this home" : "&7Go to this home on " + home.server(),
+          false, "home " + home.server() + ":" + home.name()));
+    }
+    String hint = homes.isEmpty() ? "&7You don't have any homes yet. Stand where you want one and type &f/sethome <name>"
+        : "&7Type &f/sethome <name>&7 to add one or &f/delhome <name>&7 to remove one";
+    return new ChatMenuScreen("homes", "Homes", List.of(hint),
+        byServer.entrySet().stream()
+            .map(entry -> new ChatMenuScreen.Section("&b" + entry.getKey(), List.of(), entry.getValue())).toList());
   }
 
   private void sendIgnoreList(Player player) {

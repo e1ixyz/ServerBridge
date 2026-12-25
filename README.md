@@ -134,6 +134,7 @@ Settings that follow a player to every server. The proxy stores them in `social-
 | `leaderboard` | `leaderboard`, `alliances`, `off` | VisualClaims |
 | `silentclaims` | `off`, `on` | VisualClaims |
 | `map` | `on`, `off` | Dynmap; `off` hides the player on the web map |
+| `joinserver` | the primary server, the others in `joinChoices`, `last` | ServerManager, which stores it |
 
 `/networksetting <setting> [value]` changes one. Without a value it moves to the next one.
 
@@ -278,6 +279,7 @@ That server-qualified form is only a bridge convenience. The actual teleport sti
 
 For large home lists:
 
+- with `homesMenu: true`, `/homes` opens a ChatMenu screen with a tab per server (needs ChatMenu 2.5+ on every backend). The pages below are for chat.
 - `/homes` shows page 1
 - `/homes page 2` shows page 2
 - the proxy output includes clickable previous/next controls
@@ -323,6 +325,7 @@ networkStash:
   timezone: "America/New_York"
 essentialsUserdataPath: "plugins/Essentials/userdata"
 homesPerPage: 8
+homesMenu: false
 teleportRequestTimeoutSeconds: 120
 serverManagerCompatibility:
   enabled: true
@@ -498,6 +501,7 @@ networkStash:
   timezone: "America/New_York"
 essentialsUserdataPath: "plugins/Essentials/userdata"
 homesPerPage: 8
+homesMenu: false
 teleportRequestTimeoutSeconds: 120
 serverManagerCompatibility:
   enabled: true

@@ -20,6 +20,8 @@ public final class ProxyConfig {
   public NetworkStash networkStash = new NetworkStash();
   public String essentialsUserdataPath = "plugins/Essentials/userdata";
   public int homesPerPage = 8;
+  /** Show homes as a ChatMenu screen instead of chat. Needs ChatMenu 2.5+ on every backend. */
+  public boolean homesMenu = false;
   public int teleportRequestTimeoutSeconds = 120;
   public ServerManagerCompatibility serverManagerCompatibility = new ServerManagerCompatibility();
   public Messages messages = new Messages();
@@ -87,7 +89,7 @@ public final class ProxyConfig {
     public String directTeleportBeingMoved = "<green>You are being teleported to <player>.</green>";
     public String homesDisabled = "<red>Network homes are disabled.</red>";
     public String homeServiceUnavailable = "<red>Home service is not available.</red>";
-    public String noHomesFound = "<red>No Essentials homes were found across the managed servers.</red>";
+    public String noHomesFound = "<yellow>You don't have any homes yet. Stand where you want one and type /sethome \\<name>.</yellow>";
     public String homeMissing = "<red>No home named '<home>' was found on the network.</red>";
     public String homeAmbiguous = "<yellow>That home exists on multiple servers. Pick one:</yellow>";
     public String homeListHeader = "<gold>Network homes <gray>(Page <page>/<pages>)</gray>:</gold>";
@@ -224,6 +226,8 @@ public final class ProxyConfig {
           timezone: "America/New_York"
         essentialsUserdataPath: "plugins/Essentials/userdata"
         homesPerPage: 8
+        # Show homes as a menu instead of chat. Needs ChatMenu 2.5 or newer on every backend.
+        homesMenu: false
         teleportRequestTimeoutSeconds: 120
         prefix: "<dark_aqua>[ServerBridge] </dark_aqua>"
         serverManagerCompatibility:
@@ -287,7 +291,7 @@ public final class ProxyConfig {
           directTeleportBeingMoved: "<green>You are being teleported to <player>.</green>"
           homesDisabled: "<red>Network homes are disabled.</red>"
           homeServiceUnavailable: "<red>Home service is not available.</red>"
-          noHomesFound: "<red>No Essentials homes were found across the managed servers.</red>"
+          noHomesFound: "<yellow>You don't have any homes yet. Stand where you want one and type /sethome \\\\<name>.</yellow>"
           homeMissing: "<red>No home named '<home>' was found on the network.</red>"
           homeAmbiguous: "<yellow>That home exists on multiple servers. Pick one:</yellow>"
           homeListHeader: "<gold>Network homes <gray>(Page <page>/<pages>)</gray>:</gold>"

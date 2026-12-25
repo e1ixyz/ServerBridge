@@ -147,6 +147,9 @@ public final class SocialPreferencesStore {
         PlayerPreferences preferences = new PlayerPreferences();
         Map<?, ?> stored = playerValues.get("settings") instanceof Map<?, ?> map ? map : Map.of();
         for (SocialSetting setting : SocialSetting.values()) {
+          if (!setting.stored()) {
+            continue;
+          }
           if (setting.legacyKey() != null) {
             if (Boolean.TRUE.equals(playerValues.get(setting.legacyKey()))) {
               preferences.put(setting, "off");

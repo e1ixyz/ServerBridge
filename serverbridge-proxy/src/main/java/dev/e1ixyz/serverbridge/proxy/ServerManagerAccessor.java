@@ -13,6 +13,7 @@ import java.util.Collections;
 import java.util.LinkedHashMap;
 import java.util.Map;
 import java.util.Optional;
+import java.util.UUID;
 import java.util.concurrent.CompletableFuture;
 
 public final class ServerManagerAccessor {
@@ -52,6 +53,30 @@ public final class ServerManagerAccessor {
         .map(instance -> invokeBooleanFuture(instance, "connectPlayerWhenReady",
             new Class<?>[]{Player.class, String.class, Runnable.class}, player, server, afterConnect))
         .orElse(null);
+  }
+
+  /** Where the player lands when they join, or "" if ServerManager can't say. */
+  public String joinPreference(UUID player) {
+    String value = invokeString("joinPreference", new Class<?>[]{UUID.class}, player);
+    return value == null ? "" : value;
+  }
+
+  /** Changes it, or moves to the next choice for a null {@code wanted}. Null if that didn't work. */
+  public String setJoinPreference(UUID player, String wanted) {
+    return invokeString("setJoinPreference", new Class<?>[]{UUID.class, String.class}, player, wanted);
+  }
+
+  private String invokeString(String methodName, Class<?>[] parameterTypes, Object... args) {
+    Object instance = resolveServerManagerInstance().orElse(null);
+    if (instance == null) {
+      return null;
+    }
+    try {
+      return (String) instance.getClass().getMethod(methodName, parameterTypes).invoke(instance, args);
+    } catch (ReflectiveOperationException ex) {
+      logger.warn("ServerManager method {} failed", methodName, ex);
+      return null;
+    }
   }
 
   private Map<String, Path> resolveViaPluginApi() {

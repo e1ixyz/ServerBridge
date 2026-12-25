@@ -45,6 +45,10 @@ final class SocialPlaceholders extends PlaceholderExpansion {
       return null;
     }
     String value = plugin.socialSetting(player.getUniqueId(), setting);
-    return value == null ? "" : value;
+    if (value == null) {
+      return "";
+    }
+    // The menu capitalizes plain values; server names stay as they are.
+    return setting != SocialSetting.JOIN_SERVER ? value : "&b" + (value.equals("last") ? "last server" : value);
   }
 }
