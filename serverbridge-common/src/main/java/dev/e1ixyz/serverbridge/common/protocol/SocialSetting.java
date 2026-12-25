@@ -15,7 +15,8 @@ public enum SocialSetting {
   COORDS("coords", "Coords", null, "off", "on"),
   CLAIM_ALERTS("claimalerts", "Claim notifications", null, "on", "off"),
   LEADERBOARD("leaderboard", "Leaderboard", null, "leaderboard", "alliances", "off"),
-  SILENT_CLAIMS("silentclaims", "Silent claims", null, "off", "on");
+  SILENT_CLAIMS("silentclaims", "Silent claims", null, "off", "on"),
+  MAP("map", "Show on map", null, "on", "off");
 
   /** Sent by a backend that understands SOCIAL_STATE as written by this version. */
   public static final int PROTOCOL = 2;

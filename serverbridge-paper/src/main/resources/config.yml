@@ -57,7 +57,7 @@ messages:
   stashDroppedInput: "<yellow>Your inventory was full, so the stash input item was dropped at your feet.</yellow>"
 
 # Settings players keep on every server (/networksetting <setting> [value]). The proxy stores them.
-# Settings: messages, teleports, joins, glow, coords, claimalerts, leaderboard, silentclaims.
+# Settings: messages, teleports, joins, glow, coords, claimalerts, leaderboard, silentclaims, map.
 networkSettings:
   # How this server puts a setting into effect when a player joins or changes it: a command run with console
   # rights, or one command per value. Leave a setting out if the server doesn't have the feature.
@@ -67,10 +67,12 @@ networkSettings:
   #     "on": "scoreboard players set %player% ch_toggleCons 1"
   #     "off": "scoreboard players set %player% ch_toggleCons -1"
   apply: {}
-  # Typed commands that should change the shared setting instead of running locally.
+  # Typed commands that should change the shared setting instead of running locally. Name a value to set it;
+  # without one the setting moves to its next value.
   # commands:
   #   glow: glow
   #   "lb toggle": leaderboard
+  #   "dynmap hide": map off
   commands: {}
   # Permission needed to change a setting; settings without one are open to everyone.
   # permissions:

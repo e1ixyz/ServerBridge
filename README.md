@@ -133,6 +133,7 @@ Settings that follow a player to every server. The proxy stores them in `social-
 | `claimalerts` | `on`, `off` | VisualClaims |
 | `leaderboard` | `leaderboard`, `alliances`, `off` | VisualClaims |
 | `silentclaims` | `off`, `on` | VisualClaims |
+| `map` | `on`, `off` | Dynmap; `off` hides the player on the web map |
 
 `/networksetting <setting> [value]` changes one. Without a value it moves to the next one.
 
@@ -148,9 +149,13 @@ networkSettings:
     coords:
       "on": "scoreboard players set %player% ch_toggleCons 1"
       "off": "scoreboard players set %player% ch_toggleCons -1"
-  commands:                   # typed commands that should change the shared setting
+    map:
+      "on": "dynmap show %player%"
+      "off": "dynmap hide %player%"
+  commands:                   # typed commands that should change the shared setting; name a value to set it
     glow: glow
     "lb toggle": leaderboard
+    "dynmap hide": map off
   permissions:
     silentclaims: visclaims.silentvisit
 ```

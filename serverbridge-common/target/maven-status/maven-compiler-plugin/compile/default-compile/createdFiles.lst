@@ -1,3 +1,4 @@
+dev/e1ixyz/serverbridge/common/protocol/SocialSetting.class
 dev/e1ixyz/serverbridge/common/protocol/BridgeProtocol.class
 dev/e1ixyz/serverbridge/common/protocol/BridgeProtocol$PacketWriter.class
 dev/e1ixyz/serverbridge/common/protocol/BridgeMessageType.class

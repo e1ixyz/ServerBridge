@@ -287,10 +287,10 @@ public final class ServerBridgePaperPlugin extends JavaPlugin implements Listene
       return;
     }
 
-    SocialSetting typedSetting = settingForCommand(invocation);
+    String[] typedSetting = settingForCommand(invocation);
     if (typedSetting != null) {
       event.setCancelled(true);
-      changeSetting(player, typedSetting, null);
+      handleNetworkSettingCommand(player, typedSetting);
       return;
     }
 
@@ -656,14 +656,18 @@ public final class ServerBridgePaperPlugin extends JavaPlugin implements Listene
     }
   }
 
-  /** The setting a typed command such as "glow" or "lb toggle" stands for (networkSettings.commands), or null. */
-  private SocialSetting settingForCommand(CommandInvocation invocation) {
+  /**
+   * The /networksetting arguments a typed command such as "glow" or "dynmap hide" stands for
+   * (networkSettings.commands), or null.
+   */
+  private String[] settingForCommand(CommandInvocation invocation) {
     ConfigurationSection commands = getConfig().getConfigurationSection("networkSettings.commands");
     if (commands == null) {
       return null;
     }
     String typed = (invocation.baseCommand() + " " + join(invocation.args(), 0)).trim().toLowerCase(Locale.ROOT);
-    return SocialSetting.byKey(commands.getString(typed));
+    String setting = commands.getString(typed, "").trim();
+    return setting.isEmpty() ? null : setting.split("\\s+");
   }
 
   private void updateSocialState(Player carrier, BridgeProtocol.DecodedMessage decoded) throws IOException {
